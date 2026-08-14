@@ -1,0 +1,156 @@
+! Geometrically nonlinear Q4 cantilever validation for Mechanical APDL 2022
+! Units: N, mm, MPa.  Fixed-direction dead load, total value -10000 N.
+/CLEAR,START
+/FILNAME,cantilever_q4_nonlinear_ansys,1
+/TITLE,Total Lagrangian Q4 Cantilever Cross Validation
+
+length=100.0
+height=20.0
+thickness=1.0
+youngs_modulus=210000.0
+poisson_ratio=0.3
+nx=20
+ny=4
+vertical_load=-10000.0
+dx=length/nx
+dy=height/ny
+nnode=(nx+1)*(ny+1)
+
+/PREP7
+ET,1,PLANE182
+KEYOPT,1,1,0
+KEYOPT,1,3,3
+R,1,thickness
+MP,EX,1,youngs_modulus
+MP,PRXY,1,poisson_ratio
+TYPE,1
+MAT,1
+REAL,1
+
+*DO,jj,0,ny
+  *DO,ii,0,nx
+    nn=jj*(nx+1)+ii+1
+    N,nn,ii*dx,jj*dy
+  *ENDDO
+*ENDDO
+*DO,jj,0,ny-1
+  *DO,ii,0,nx-1
+    n1=jj*(nx+1)+ii+1
+    n2=n1+1
+    n4=n1+(nx+1)
+    n3=n4+1
+    E,n1,n2,n3,n4
+  *ENDDO
+*ENDDO
+
+NSEL,S,LOC,X,0.0
+D,ALL,UX,0.0
+D,ALL,UY,0.0
+ALLSEL,ALL
+loaded_node=(ny/2)*(nx+1)+nx+1
+F,loaded_node,FY,vertical_load
+FINISH
+
+/SOLU
+ANTYPE,STATIC
+NLGEOM,ON
+NROPT,FULL
+AUTOTS,ON
+NSUBST,20,10000,10
+NEQIT,30
+CNVTOL,F,,1.0E-8,2
+KBC,0
+TIME,1.0
+OUTRES,ALL,ALL
+SOLVE
+FINISH
+
+/POST1
+RSYS,0
+AVPRIN,0,0
+*GET,nsets,ACTIVE,0,SET,NSET
+
+! Every converged ANSYS substep. TIME equals the load factor.
+*CFOPEN,ansys_load_history,csv
+*VWRITE,'load_factor','loaded_ux_mm','loaded_uy_mm'
+(A16,2(',',A16))
+*DO,iset,1,nsets
+  SET,1,iset
+  *GET,load_factor,ACTIVE,0,SET,TIME
+  *GET,loaded_ux,NODE,loaded_node,U,X
+  *GET,loaded_uy,NODE,loaded_node,U,Y
+  *VWRITE,load_factor,loaded_ux,loaded_uy
+  (E22.14,2(',',E22.14))
+*ENDDO
+*CFCLOS
+
+SET,LAST
+ALLSEL,ALL
+sum_rfx=0.0
+sum_rfy=0.0
+sum_rmz=0.0
+*DO,jj,0,ny
+  nn=jj*(nx+1)+1
+  *GET,rfxv,NODE,nn,RF,FX
+  *GET,rfyv,NODE,nn,RF,FY
+  *GET,xc,NODE,nn,LOC,X
+  *GET,yc,NODE,nn,LOC,Y
+  sum_rfx=sum_rfx+rfxv
+  sum_rfy=sum_rfy+rfyv
+  sum_rmz=sum_rmz+xc*rfyv-yc*rfxv
+*ENDDO
+*GET,loaded_ux,NODE,loaded_node,U,X
+*GET,loaded_uy,NODE,loaded_node,U,Y
+
+*CFOPEN,ansys_summary,csv
+*VWRITE,'loaded_ux_mm','loaded_uy_mm','total_reaction_fx_n','total_reaction_fy_n','reaction_moment_n_mm'
+(A24,4(',',A24))
+*VWRITE,loaded_ux,loaded_uy,sum_rfx,sum_rfy,sum_rmz
+(E22.14,4(',',E22.14))
+*CFCLOS
+
+! Reference coordinates, displacement and final nodal-averaged Cauchy stress.
+! AUTO uses nodal-averaged data when stored and otherwise falls back to
+! element-based nodal results.  NAR alone is unavailable in MAPDL 2022 R1
+! for this nonlinear result file.
+*CFOPEN,ansys_nodal_results,csv
+*VWRITE,'node_id','x0_mm','y0_mm','ux_mm','uy_mm','sx_mpa','sy_mpa','txy_mpa'
+(A12,7(',',A12))
+*DO,nn,1,nnode
+  *GET,x0,NODE,nn,LOC,X
+  *GET,y0,NODE,nn,LOC,Y
+  *GET,uxv,NODE,nn,U,X
+  *GET,uyv,NODE,nn,U,Y
+  *GET,sxv,NODE,nn,S,X,AUTO
+  *GET,syv,NODE,nn,S,Y,AUTO
+  *GET,txyv,NODE,nn,S,XY,AUTO
+  *VWRITE,nn,x0,y0,uxv,uyv,sxv,syv,txyv
+  (F12.0,7(',',E22.14))
+*ENDDO
+*CFCLOS
+
+/GRAPHICS,FULL
+/SHOW,PNG,REV
+PNGR,COMP,ON,9
+PNGR,ORIENT,HORIZ
+PNGR,COLOR,2
+/GFILE,1800
+/EDGE,1,1
+/VIEW,1,0,0,1
+/VUP,1,Y
+/AUTO,1
+/DSCALE,1,1.0
+/TITLE,ANSYS nonlinear deformed mesh - true scale
+PLDISP,2
+/TITLE,ANSYS nonlinear total displacement - true scale
+PLNSOL,U,SUM
+/TITLE,ANSYS nonlinear Cauchy von Mises stress - true scale
+PLNSOL,S,EQV
+/SHOW,CLOSE
+FINISH
+
+/RENAME,cantilever_q4_nonlinear_ansys000,png,,ansys_deformed_mesh,png
+/RENAME,cantilever_q4_nonlinear_ansys001,png,,ansys_displacement_magnitude,png
+/RENAME,cantilever_q4_nonlinear_ansys002,png,,ansys_cauchy_von_mises,png
+/COM,Nonlinear ANSYS validation export completed.
+/EXIT,NOSAVE
